@@ -43,6 +43,13 @@ if src:
  st.info(tr('Kameranı sabit saxlayın. ','Keep camera steady. ','Закрепите камеру. ')+(tr('Əli aşağı mərkəzə qoyun. 9-cu saniyədə barmağı tərpədin. Yuxarı fon sabit qalsın.','Place hand near lower center. Move a finger at 9 s. Keep upper background still.','Рука внизу по центру. На 9-й секунде пошевелите пальцем. Фон сверху неподвижен.') if hand else tr('Naxışlı köynək, sinə mərkəzdə, solda sabit detallı fon. Təbii nəfəs alın.','Patterned shirt, chest centered, textured stationary background on left. Breathe naturally.','Одежда с узором, грудь в центре, слева неподвижный фактурный фон. Дышите естественно.'))+f' • {seconds} s')
  st.caption(tr('Yalnız razılıqla çəkin. Video analiz üçün tətbiqin serverinə ötürülür.','Record with consent. Video is sent to the application server.','Снимайте с согласия. Видео отправляется серверу приложения.'))
 if src==1:
+ try:
+    import pyarrow
+    from streamlit.components.v1 import component_arrow
+ except (ImportError,OSError) as exc:
+    traceback.print_exc()
+    st.error(tr('Kamera modulu yüklənmədi. Manage app → Logs bölməsində import xətasını yoxlayın. Müvəqqəti olaraq Fayl seçin.','Camera module failed to load. Check Manage app → Logs. Upload a file for now.','Модуль камеры не загрузился. Проверьте Manage app → Logs. Используйте загрузку файла.')+' ['+str(getattr(exc,'name',None) or type(exc).__name__)+']')
+    st.stop()
  cam=components.declare_component('biosense_camera',path=str(root/'camera'))
  rec=cam(seconds=seconds,labels=tr(['Kameranı aç','Çək','Ləğv et'],['Open camera','Record','Cancel'],['Камера','Запись','Отмена']),wait=tr('Ötürülür…','Uploading…','Отправка…'),error=tr('HTTPS və kamera icazəsini yoxlayın','Check HTTPS and camera permission','Проверьте HTTPS и доступ к камере'),key='camera'+str(hand))
  if rec and rec['id']!=S.get('used'+str(hand)):
