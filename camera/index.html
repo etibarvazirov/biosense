@@ -1,0 +1,21 @@
+<!doctype html><html><meta charset="utf-8"><style>
+body{margin:0;font:15px system-ui;color:#075662}video{display:block;width:100%;height:258px;background:#102937;border-radius:15px;object-fit:contain}button{border:none;border-radius:10px;padding:11px 17px;color:white;background:#07766f;font:bold 14px system-ui;cursor:pointer;margin:10px 6px 4px 0}button:disabled{opacity:.4;cursor:default}#end{background:#a63833}p{margin:5px 0}
+</style><video id="v" playsinline muted autoplay></video><button id="openCam"></button><button id="go" disabled></button><button id="end" disabled></button><p id="msg"></p>
+<script>
+let cfg,stream,rec,timer,cancel=false;
+const send=(type,x={})=>parent.postMessage({isStreamlitMessage:true,type:'streamlit:'+type,...x},'*');
+const [vid,startCam,start,stopBtn,statusEl]=['v','openCam','go','end','msg'].map(k=>document.getElementById(k));
+function closeCam(){clearInterval(timer);stream?.getTracks().forEach(t=>t.stop());vid.srcObject=null;start.disabled=stopBtn.disabled=true;startCam.disabled=false}
+window.onmessage=e=>{if(e.source!==parent||e.data.type!=='streamlit:render')return;cfg=e.data.args;[startCam.textContent,start.textContent,stopBtn.textContent]=cfg.labels;send('setFrameHeight',{height:395})}
+startCam.onclick=async()=>{try{startCam.disabled=true;stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:960},height:{ideal:540},frameRate:{ideal:24}},audio:false});vid.srcObject=stream;await vid.play();start.disabled=stopBtn.disabled=false;statusEl.textContent=cfg.seconds+' s'}catch(e){closeCam();statusEl.textContent=cfg.error+' ('+e.name+')'}}
+stopBtn.onclick=()=>{cancel=true;if(rec?.state==='recording')rec.stop();closeCam();statusEl.textContent=''}
+start.onclick=()=>{try{
+cancel=false;const parts=[],type=['video/webm;codecs=vp8','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+rec=new MediaRecorder(stream,{...(type?{mimeType:type}:{}),videoBitsPerSecond:1800000});
+rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
+rec.onstop=()=>{closeCam();if(cancel)return;statusEl.textContent=cfg.wait;const reader=new FileReader();reader.onload=()=>send('setComponentValue',{value:{id:Date.now(),data:reader.result.split(',')[1]},dataType:'json'});reader.readAsDataURL(new Blob(parts,{type:rec.mimeType}))};
+rec.start(1000);start.disabled=true;let until=Date.now()+cfg.seconds*1000;
+timer=setInterval(()=>{let left=Math.ceil((until-Date.now())/1000);statusEl.textContent='🔴 '+left+' s';if(left<=0){clearInterval(timer);rec.stop()}},150)
+}catch(e){closeCam();statusEl.textContent=cfg.error+' '+e.name}}
+window.onpagehide=closeCam;send('componentReady',{apiVersion:1})
+</script></html>
