@@ -18,27 +18,38 @@ with st.sidebar.expander(tr('Layihə və nəticələr','Project & evidence','П�
  st.caption(tr('Bu versiya MediaPipe və 480×270 təsvir istifadə edir. Nəticələr Colab-dan fərqlənə bilər.','This version uses MediaPipe and 480×270 frames. Results may differ from Colab.','Здесь используются MediaPipe и кадры 480×270. Результаты могут отличаться от Colab.'))
 @st.cache_resource
 def pool():return ThreadPoolExecutor(max_workers=2)
-def begin(data,hand):
- S.progress=[1];S.pop('result',None);S.job=pool().submit(run,data,hand,S.progress)
+def begin(data,hand,box=None,preview_only=False):
+ if data is not S.get('original'):
+    S.pop('still',None)
+ S.original=data;S.source_id=(hand,src)
+ S.rev=S.get('rev',0)+1
+ S.selected=box
+ S.progress=[1];S.pop('result',None);S.job=pool().submit(run,data,hand,S.progress,box,preview_only)
  st.rerun()
 @st.fragment(run_every=1)
 def monitor():
  if S.job.done():
     job=S.pop('job')
-    try:S.result=job.result()
+    try:
+        res=job.result()
+        S.still=res['image']
+        if 'video' in res:S.result=res
     except Exception as ex:
         traceback.print_exc();S.error=str(ex)[:90]
     st.rerun()
  st.progress(S.progress[0],text=tr('Analiz gedir. Səhifəni açıq saxlayın.','Analyzing. Keep this page open.','Идёт анализ. Оставьте страницу открытой.'))
-if 'job' in S:
- monitor();st.stop()
 if 'error' in S:st.error(tr('Çəkilişi, işığı, müddəti və sabit fonu yoxlayın.','Check the recording, lighting, duration and background.','Проверьте запись, освещение, длительность и фон.')+' '+S.pop('error'))
 modes=tr(['Sinə ritmi','Əl hərəkəti'],['Chest rhythm','Hand motion'],['Ритм грудной клетки','Движение руки'])
 sources=tr(['Demo','Kamera','Fayl'],['Demo','Camera','Upload'],['Демо','Камера','Файл'])
 a,b=st.columns(2)
-hand=a.radio(tr('Rejim','Mode','Режим'),[False,True],format_func=lambda i:modes[i],horizontal=True)
-src=b.radio(tr('Mənbə','Source','Источник'),[0,1,2],format_func=lambda i:sources[i],horizontal=True)
+hand=a.radio(tr('Rejim','Mode','Режим'),[False,True],format_func=lambda i:modes[i],horizontal=True,key='mode_choice')
+src=b.radio(tr('Mənbə','Source','Источник'),[0,1,2],format_func=lambda i:sources[i],horizontal=True,key='source_choice')
 seconds=18 if hand else 35
+manual=st.toggle(tr('Sahəni əl ilə seç','Manual ROI selection','Выбрать область вручную'),key='manual')
+if 'job' in S:
+ monitor();st.stop()
+if manual:
+ st.caption(tr('İlk analiz kadrında sahəni siçan və ya barmaqla çəkin. Hərəkət boyunca seçilən hissə çərçivədə qalsın.','Drag across the first analysis frame. Keep the moving feature inside the rectangle.','Выделите область на первом кадре. Движение должно оставаться в рамке.'))
 if src:
  st.info(tr('Kameranı sabit saxlayın. ','Keep camera steady. ','Закрепите камеру. ')+(tr('Əli aşağı mərkəzə qoyun. 9-cu saniyədə barmağı tərpədin. Yuxarı fon sabit qalsın.','Place hand near lower center. Move a finger at 9 s. Keep upper background still.','Рука внизу по центру. На 9-й секунде пошевелите пальцем. Фон сверху неподвижен.') if hand else tr('Naxışlı köynək, sinə mərkəzdə, solda sabit detallı fon. Təbii nəfəs alın.','Patterned shirt, chest centered, textured stationary background on left. Breathe naturally.','Одежда с узором, грудь в центре, слева неподвижный фактурный фон. Дышите естественно.'))+f' • {seconds} s')
  st.caption(tr('Yalnız razılıqla çəkin. Video analiz üçün tətbiqin serverinə ötürülür.','Record with consent. Video is sent to the application server.','Снимайте с согласия. Видео отправляется серверу приложения.'))
@@ -53,25 +64,38 @@ if src==1:
  cam=components.declare_component('biosense_camera',path=str(root/'camera'))
  rec=cam(seconds=seconds,labels=tr(['Kameranı aç','Çək','Ləğv et'],['Open camera','Record','Cancel'],['Камера','Запись','Отмена']),wait=tr('Ötürülür…','Uploading…','Отправка…'),error=tr('HTTPS və kamera icazəsini yoxlayın','Check HTTPS and camera permission','Проверьте HTTPS и доступ к камере'),key='camera'+str(hand))
  if rec and rec['id']!=S.get('used'+str(hand)):
-    S['used'+str(hand)]=rec['id'];begin(base64.b64decode(rec['data']),hand)
+    S['used'+str(hand)]=rec['id'];begin(base64.b64decode(rec['data']),hand,preview_only=manual)
 else:
  file=st.file_uploader('MP4 · WEBM · MOV',type=['mp4','webm','mov']) if src else None
  if not src:
     path=root/'demo'/('hand_video_test.mp4' if hand else 'chest_video.mp4')
     with st.expander(path.name):st.video(str(path))
- if st.button(tr('Analizi başlat','Analyze','Начать анализ'),type='primary',disabled=bool(src and not file)):
-    begin(file.getvalue() if file else path.read_bytes(),hand)
+ if st.button(tr('Kadrı aç','Open frame','Открыть кадр') if manual else tr('Analizi başlat','Analyze','Начать анализ'),type='primary',disabled=bool(src and not file)):
+    begin(file.getvalue() if file else path.read_bytes(),hand,preview_only=manual)
+if S.get('source_id')!=(hand,src):st.stop()
+if manual and 'still' in S:
+ st.subheader(tr('Ölçmə sahəsi','Measurement region','Область измерения'))
+ st.caption(tr('Son açılan kadr • Ən azı 32 × 32 px seçin. Kənarları və bir qədər fonu daxil edin.','Last opened frame • Select at least 32 × 32 px, including edges and some texture.','Последний открытый кадр • Минимум 32 × 32 px, включите контуры и текстуру.'))
+ picker=components.declare_component('biosense_roi',path=str(root/'roi'))
+ picked=picker(image=base64.b64encode(S.still).decode(),box=S.selected,apply=tr('Seçilmiş sahəni analiz et','Analyze selection','Анализировать область'),clear=tr('Təmizlə','Clear','Очистить'),key='roi_'+str(S.rev))
+ if picked:
+    begin(S.original,hand,tuple(map(int,picked['box'])))
+elif not manual and 'original' in S and (S.get('selected') or 'result' not in S):
+ if st.button(tr('Eyni videonu avtomatik analiz et','Auto-analyze same video','Автоанализ того же видео')):
+    begin(S.original,hand)
 if 'result' not in S:st.stop()
 r=S.result;h=r['hand']
 st.divider();st.subheader(tr('Son analiz','Last analysis','Последний анализ')+' · '+modes[h])
 a,b,c=st.columns(3)
 label=tr('Ən güclü hərəkət (s)','Peak motion (s)','Пик движения (с)') if h else tr('Dominant ritm (dövr/dəq)','Dominant rhythm (cycles/min)','Ритм (цикл/мин)')
 v='—' if r['value'] is None else str(round(float(r['value']),2))
-a.metric(label,v);b.metric('ROI','MediaPipe' if r['ai'] else tr('Sabit','Fixed','Фикс.'));c.metric(tr('Etibarlı xana','Valid cells','Ячейки'),f"{np.isfinite(r['heat']).sum()} / 144")
-if not r['ai']:st.warning(tr('Model sahəni tapmadı. Sabit seçimi yoxlayın.','No model detection. Check fixed region.','Модель не нашла область. Проверьте фиксированную область.'))
+a.metric(label,v);b.metric('ROI',tr('Əl ilə','Manual','Вручную') if r['box'] else 'MediaPipe' if r['ai'] else tr('Sabit','Fixed','Фикс.'));c.metric(tr('Etibarlı xana','Valid cells','Ячейки'),f"{np.isfinite(r['heat']).sum()} / 144")
+if not r['box'] and not r['ai']:st.warning(tr('Model sahəni tapmadı. Sabit seçimi yoxlayın.','No model detection. Check fixed region.','Модель не нашла область. Проверьте фиксированную область.'))
 if r['value'] is None:st.info(tr('Aydın ritm seçilmədi.','No clear rhythm resolved.','Чёткий ритм не выделен.'))
 notes=tr('Yaşıl — ölçmə sahəsi, sarı — fon.','Green — measurement, yellow — background.','Зелёный — область, жёлтый — фон.')
 st.image(r['preview'],caption=notes)
+if r['box']:
+ st.caption(tr('Qrafik seçilmiş sahəyə, xəritə isə bütün kadra aiddir.','Signal from selected area. Map covers the full frame.','График относится к выбранной области, карта — ко всему кадру.'))
 st.video(r['video'])
 st.caption(tr('Solda orijinal. Sağda ','Original left. Right — ','Слева оригинал. Справа — ')+(tr('yaxın plan.','zoom.','увеличение.') if h else tr('süzülmüş hərəkətin 6× vizual simulyasiyası.','6× filtered motion simulation.','симуляция движения 6×.')))
 df=pd.DataFrame({'s':r['time'],'px':r['z']})
@@ -82,6 +106,6 @@ st.plotly_chart(px.imshow(heat,color_continuous_scale='Inferno',title=desc+' (px
 archive=io.BytesIO()
 with zipfile.ZipFile(archive,'w') as z:
  z.writestr('signal.csv',df.to_csv(index=False));z.writestr('map.csv',pd.DataFrame(heat).to_csv(index=False))
- z.writestr('report.txt','\n'.join(['BioSense Rescue • Etibar Vəzirov',modes[h],label+' = '+v,desc+' (px)','MediaPipe' if r['ai'] else 'Fixed ROI','Research prototype • 480x270 • 10 fps']))
+ z.writestr('report.txt','\n'.join(['BioSense Rescue • Etibar Vəzirov',modes[h],label+' = '+v,desc+' (px)',('Manual ROI [x1,y1,x2,y2] px '+str(r['box'])) if r['box'] else 'MediaPipe' if r['ai'] else 'Fixed ROI','Research prototype • 480x270 • 10 fps']))
  z.writestr('comparison.mp4',r['video'])
 st.download_button(tr('Hesabatı endir','Download report','Скачать отчёт'),archive.getvalue(),'BioSense_report.zip')

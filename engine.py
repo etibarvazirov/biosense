@@ -3,7 +3,7 @@ from pathlib import Path
 from scipy.signal import detrend, butter,sosfiltfilt
 cv.setNumThreads(1)
 FF=imageio_ffmpeg.get_ffmpeg_exe()
-def run(data,hand,progress):
+def run(data,hand,progress,box=None,preview_only=False):
     with tempfile.TemporaryDirectory() as tmp:
         p=Path(tmp)/'input';p.write_bytes(data)
         out=p.with_suffix('.mp4')
@@ -20,13 +20,21 @@ def run(data,hand,progress):
         start=min(20 if hand else 50,(len(frames)-length)//2)
         frames=frames[start:start+length]
         progress[0]=15
-        return analyze(frames,hand,progress,start,out)
-def analyze(frames,hand,progress,start,out):
+        if preview_only:
+            return {'image':cv.imencode('.jpg',frames[0])[1].tobytes()}
+        return analyze(frames,hand,progress,start,out,box)
+def analyze(frames,hand,progress,start,out,box=None):
     import mediapipe as mp
     rgb=cv.cvtColor(frames[0],cv.COLOR_BGR2RGB)
     H,W=rgb.shape[:2];Y,X=np.indices((H,W),dtype=np.float32)
     mask=np.zeros((H,W),np.uint8)
-    if hand:
+    if box is not None:
+        x1,y1,x2,y2=box
+        if not (0<=x1<=x2-32 and x2<=W and 0<=y1<=y2-32 and y2<=H):
+            raise ValueError('ROI')
+        mask[y1:y2,x1:x2]=1
+        bg=(Y<H*.37) if hand else (X<W*.16)
+    elif hand:
         with mp.solutions.hands.Hands(static_image_mode=True,max_num_hands=1,min_detection_confidence=.35) as model:
             result=model.process(rgb)
             if result.multi_hand_landmarks:
@@ -95,8 +103,12 @@ def analyze(frames,hand,progress,start,out):
         for f,a in zip(frames,curve):
             if hand:
                 x,y,w,h=cv.boundingRect(mask)
-                sim=cv.resize(f[y:y+h,x:x+w],(480,270),interpolation=cv.INTER_CUBIC)
+                scale=min(W/w,H/h)
+                tw,th=max(1,round(w*scale)),max(1,round(h*scale))
+                sim=np.zeros_like(f)
+                ox,oy=(W-tw)//2,(H-th)//2
+                sim[oy:oy+th,ox:ox+tw]=cv.resize(f[y:y+h,x:x+w],(tw,th),interpolation=cv.INTER_CUBIC)
             else:sim=cv.remap(f,X,Y-np.float32(np.clip(a*5,-18,18))*weight,cv.INTER_LINEAR,borderMode=cv.BORDER_REFLECT)
             proc.stdin.write(np.hstack((f,sim)).tobytes())
     if proc.returncode:raise ValueError('encode')
-    return dict(ai=ai,preview=preview,heat=heat,time=t+start/10,z=z,value=value,video=out.read_bytes(),hand=hand)
+    return dict(box=box,image=cv.imencode(".jpg",frames[0])[1].tobytes(),ai=ai and box is None,preview=preview,heat=heat,time=t+start/10,z=z,value=value,video=out.read_bytes(),hand=hand)
