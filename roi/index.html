@@ -1,0 +1,47 @@
+<!doctype html><html><meta charset="utf-8">
+<style>
+body{margin:0;font:14px system-ui;color:#13887d}main{max-width:730px}canvas{width:100%;display:block;touch-action:none;cursor:crosshair;border-radius:12px;background:#132e3f}button{border:0;background:#086b63;color:white;font:bold 14px system-ui;padding:11px 16px;border-radius:9px;cursor:pointer;margin:10px 6px 4px 0}button:disabled{opacity:.42;cursor:default}#clear{background:#365468}span{display:inline-block}
+</style>
+<main><canvas width="480" height="270"></canvas><button id="apply" disabled></button><button id="clear"></button><span></span></main>
+<script>
+const c=document.querySelector('canvas'),ctx=c.getContext('2d'),ok=document.querySelector('#apply'),reset=document.querySelector('#clear'),note=document.querySelector('span'),img=new Image();
+let origin=null,rect=null,args;
+const send=(type,obj={})=>parent.postMessage({isStreamlitMessage:true,type:'streamlit:'+type,...obj},'*');
+function resize(){send('setFrameHeight',{height:document.querySelector('main').offsetHeight+10})}
+function paint(){
+ if(!img.naturalWidth)return;
+ ctx.drawImage(img,0,0);
+ ok.disabled=true;note.textContent='';
+ if(!rect)return;
+ let [x,y,r,b]=rect,w=r-x,h=b-y;
+ ctx.fillStyle='rgba(0,18,38,.47)';ctx.fillRect(0,0,480,270);
+ if(w&&h)ctx.drawImage(img,x,y,w,h,x,y,w,h);
+ ctx.strokeStyle='#40ffbb';ctx.lineWidth=2;ctx.strokeRect(x,y,w,h);
+ ok.disabled=w<32||h<32||!!origin;
+ note.textContent=w+' × '+h+' px'+((w<32||h<32)?' · min 32 × 32':'');
+}
+img.onload=paint;
+function position(e){
+ const a=c.getBoundingClientRect();
+ return [Math.round(Math.min(480,Math.max(0,(e.clientX-a.left)*480/a.width))),Math.round(Math.min(270,Math.max(0,(e.clientY-a.top)*270/a.height)))];
+}
+function move(e){
+ if(!origin||origin[2]!==e.pointerId)return;
+ let [x,y]=position(e),[a,b]=origin;
+ rect=[Math.min(x,a),Math.min(y,b),Math.max(x,a),Math.max(y,b)];paint();
+}
+c.onpointerdown=e=>{if(!img.naturalWidth||origin||e.button!==0)return;c.setPointerCapture(e.pointerId);origin=[...position(e),e.pointerId];move(e)};
+c.onpointermove=move;
+c.onpointerup=e=>{if(origin&&origin[2]===e.pointerId){move(e);origin=null;paint()}};
+reset.onclick=c.onpointercancel=()=>{rect=origin=null;paint()};
+ok.onclick=()=>{ok.disabled=true;send('setComponentValue',{value:{box:rect,id:Date.now()},dataType:'json'})};
+window.onmessage=e=>{
+ if(e.source!==parent||e.data.type!=='streamlit:render')return;
+ const a=e.data.args;
+ ok.textContent=a.apply;reset.textContent=a.clear;
+ if(args?.image!==a.image){rect=a.box||null;img.src='data:image/jpeg;base64,'+a.image}
+ args=a;resize()
+};
+new ResizeObserver(resize).observe(document.querySelector('main'));
+send('componentReady',{apiVersion:1});
+</script></html>
